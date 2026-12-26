@@ -10,7 +10,7 @@ export type Game = {
     maxPlayers: number;
 };
 
-export type Player = {
+export type player = {
     id: string;
     name: string;
     ownedGameIds: string[];
