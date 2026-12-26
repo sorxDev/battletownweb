@@ -1,3 +1,5 @@
+import { findMatches } from "./match.js";
+
 export default {
     async fetch(request: Request, env: Env): Promise<Response> {
         const { pathname } = new URL(request.url);
@@ -16,10 +18,22 @@ export default {
         // list rooms
         const match = pathname.match(/^\/api\/rooms\/([^/]+)$/);
         if (request.method === 'GET' && match) {
-            const room = await env.split_the_night.prepare("SELECT * FROM rooms WHERE id = ?")
-                .bind(match[1])
-                .first();
-            if (room) return Response.json(room);
+            const db = env.split_the_night;
+            const roomId = match[1];
+            const room = await db.prepare("SELECT id, name FROM rooms WHERE id = ?").bind(roomId).first();
+            if (room) {
+                const [players, games, slots] = await db.batch([
+                    db.prepare("SELECT id, name FROM players WHERE room_id = ?").bind(roomId),
+                    db.prepare("SELECT id, title FROM games WHERE room_id = ?").bind(roomId),
+                    db.prepare("SELECT id, start FROM slots WHERE room_id = ? ORDER BY start").bind(roomId),
+                ]);
+                return Response.json({
+                    ...room,
+                    players: players?.results ?? [],
+                    games: games?.results ?? [],
+                    slots: slots?.results ?? [],
+                });
+            }
         }
 
         // join rooms
@@ -91,7 +105,6 @@ export default {
             await db.batch([
                 db.prepare("DELETE FROM ownership WHERE player_id = ?").bind(player.id),
                 db.prepare("DELETE FROM availability WHERE player_id = ?").bind(player.id),
-                // the SELECT only inserts IDs that belong to this room
                 ...[...new Set(body.gameIds)].map((gameId) =>
                     db.prepare("INSERT INTO ownership (player_id, game_id) SELECT ?, id FROM games WHERE id = ? AND room_id = ?")
                         .bind(player.id, String(gameId), roomId)),
@@ -100,6 +113,31 @@ export default {
                         .bind(player.id, String(slotId), roomId)),
             ]);
             return Response.json({ ok: true });
+        }
+
+                // results
+        const results = pathname.match(/^\/api\/rooms\/([^/]+)\/results$/);
+        if (request.method === 'GET' && results) {
+            const roomId = results[1];
+            const db = env.split_the_night;
+            const load = async <T>(sql: string) => (await db.prepare(sql).bind(roomId).all<T>()).results;
+
+            const players = await load<{ id: string; name: string }>("SELECT id, name FROM players WHERE room_id = ?");
+            const games = await load<{ id: string; title: string; minPlayers: number; maxPlayers: number }>(
+                "SELECT id, title, min_players AS minPlayers, max_players AS maxPlayers FROM games WHERE room_id = ?");
+            const slots = await load<{ id: string; start: string }>("SELECT id, start FROM slots WHERE room_id = ?");
+            const owned = await load<{ player_id: string; game_id: string }>(
+                "SELECT o.player_id, o.game_id FROM ownership o JOIN players p ON p.id = o.player_id WHERE p.room_id = ?");
+            const free = await load<{ player_id: string; slot_id: string }>(
+                "SELECT a.player_id, a.slot_id FROM availability a JOIN players p ON p.id = a.player_id WHERE p.room_id = ?");
+
+            const fullPlayers = players.map((p) => ({
+                ...p,
+                ownedGameIds: owned.filter((o) => o.player_id === p.id).map((o) => o.game_id),
+                freeSlotIds: free.filter((f) => f.player_id === p.id).map((f) => f.slot_id),
+            }));
+
+            return Response.json(findMatches(fullPlayers, games, slots));
         }
 
 
