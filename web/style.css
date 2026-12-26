@@ -1,0 +1,196 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  max-width: var(--page-width);
+  padding: 0 1rem 2rem;
+  background: var(--background);
+  color: var(--text);
+  font: 1rem/1.5 var(--font);
+}
+
+/* ---- Top bar ---- */
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--panel);
+}
+
+.brand {
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 1.3rem;
+  text-decoration: none;
+}
+
+/* ---- Buttons and inputs ---- */
+button, .button, input {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--corners);
+  padding: 0.6rem 1rem;
+}
+
+button, .button {
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* ---- Start page ---- */
+.hero {
+  max-width: 34rem;
+  padding: 5rem 0;
+}
+
+.hero h1 {
+  font-size: clamp(2.2rem, 7vw, 3.8rem);
+  line-height: 1.05;
+  margin: 0 0 1rem;
+}
+
+.hero p, header span {
+  color: var(--soft-text);
+}
+
+.toast {
+  background: var(--panel);
+  border-left: 4px solid var(--accent);
+  padding: 0.6rem 1rem;
+}
+
+/* ---- Room layout ---- */
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  gap: 2rem;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+/* ---- Game covers ---- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-width), 1fr));
+  gap: 0.8rem;
+}
+
+.card {
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+}
+
+.card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 460 / 215;
+}
+
+.card span {
+  display: block;
+  padding: 0.4rem 0.6rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.card[aria-pressed="true"] span {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.savebar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 1rem;
+  padding: 0.8rem 0;
+  background: var(--background);
+}
+
+/* ---- Votes panel ---- */
+aside {
+  padding-top: 1.2rem;
+}
+
+.vote {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.2rem 0.6rem;
+  align-items: center;
+  margin-bottom: 0.8rem;
+}
+
+.vote img {
+  width: 4.5rem;
+  border-radius: 4px;
+  grid-column: 1;
+}
+
+.vote span {
+  grid-column: 2;
+}
+
+.vote strong {
+  grid-column: 3;
+}
+
+.vote meter {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.leader {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 1.2rem;
+}
+
+/* ---- Wheel ---- */
+.wheel {
+  width: 240px;
+  margin: auto;
+  text-align: center;
+}
+
+.disc {
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  transition: transform 3s ease-out;
+}
+
+@media (max-width: 50rem) { main { grid-template-columns: minmax(0, 1fr); } }

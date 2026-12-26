@@ -1,8 +1,8 @@
 {
     "name": "gamenightsplit",
     "main": "src/index.ts",
-    "assets": { "directory": "./public" },
     "compatibility_date": "2026-12-01",
+    "assets": { "directory": "./dist" },
     "d1_databases": [
     {
       "binding": "split_the_night",

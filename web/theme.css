@@ -1,0 +1,17 @@
+/* Change the look here. Save, rebuild, reload. */
+:root {
+  /* colors */
+  --background: #230050;
+  --panel: #030108;        /* buttons, inputs, cards */
+  --border: #453a6b;
+  --text: #f4f0ff;
+  --soft-text: #aba3c9;    /* less important text */
+  --accent: #fdfdfd;       /* main buttons, picked games */
+  --accent-text: #171327;  /* text on top of the accent color */
+
+  /* shape and size */
+  --corners: 8px;          /* 0px = square */
+  --card-width: 11rem;     /* bigger = fewer, larger game covers */
+  --page-width: 72rem;
+  --font: "Segoe UI", system-ui, sans-serif;
+}
