@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Split the Night</title>
+<style>
+  body { max-width:36rem; margin:0 auto; padding:1rem; font-family:system-ui, sans-serif; }
+  input, button { font:inherit; margin:.2rem 0; }
+  label { display:block; }
+  [hidden] { display:none; }
+</style>
+</head>
+<body>
+<h1>Split the Night</h1>
+<p id="message" role="alert"></p>
+
+<form id="create">
+  <input name="name" placeholder="Room name" required>
+  <button>Create room</button>
+</form>
+
+<main id="room" hidden>
+  <h2 id="title"></h2>
+  <button id="copy" type="button">Copy invite link</button>
+  <p id="members" class="soft"></p>
+
+  <form id="join">
+    <input name="name" placeholder="Your name" required>
+    <button>Join room</button>
+  </form>
+
+  <div id="member" hidden>
+    <h2>Games you own</h2>
+    <div id="games"></div>
+    <form id="addGame">
+      <input name="title" placeholder="Game title" required>
+      <input name="minPlayers" type="number" min="1" placeholder="Min players" required>
+      <input name="maxPlayers" type="number" min="1" placeholder="Max players" required>
+      <button>Add game</button>
+    </form>
+    <h2>When you're free</h2>
+    <div id="slots"></div>
+    <form id="addSlot">
+      <input name="start" type="datetime-local" required>
+      <button>Add time</button>
+    </form>
+  </div>
+
+  <h2>Best options</h2>
+  <div id="results"></div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const roomId = new URLSearchParams(location.search).get("room");
+const key = "stn:" + roomId;
+let me = null;
+try { me = JSON.parse(localStorage.getItem(key)); } catch {}
+const remember = () => localStorage.setItem(key, JSON.stringify(me));
+
+async function api(path, method = "GET", body) {
+  const res = await fetch("/api/rooms" + path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Token": me?.token ?? "" },
+    body: body && JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? "Request failed (" + res.status + ")");
+  return data;
+}
+
+const run = async (task) => {
+  try { $("message").textContent = ""; await task(); }
+  catch (error) { $("message").textContent = error.message; }
+};
+
+const when = (iso) => new Date(iso).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function element(tag, text, className = "") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  return node;
+}
+
+function checkboxes(target, items, field, label) {
+  $(target).replaceChildren(...items.map((item) => {
+    const row = element("label", "");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = me[field].includes(item.id);
+    box.onchange = () => run(async () => {
+      me[field] = box.checked ? [...me[field], item.id] : me[field].filter((id) => id !== item.id);
+      remember();
+      await api(`/${roomId}/choices`, "PUT", { gameIds: me.gameIds, slotIds: me.slotIds });
+      await refresh();
+    });
+    row.append(box, " " + label(item));
+    return row;
+  }));
+  if (!items.length) $(target).append(element("p", "Nothing here yet. Add one below.", "soft"));
+}
+
+let shown = "";
+async function refresh() {
+  const [room, results] = await Promise.all([api("/" + roomId), api(`/${roomId}/results`)]);
+  const next = JSON.stringify([room, results, me]);
+  if (next === shown) return;
+  shown = next;
+  $("title").textContent = room.name;
+  const names = new Map(room.players.map((p) => [p.id, p.name]));
+  $("members").textContent = names.size ? "In the room: " + [...names.values()].join(", ") : "Nobody has joined yet.";
+  $("join").hidden = !!me;
+  $("member").hidden = !me;
+  if (me) {
+    checkboxes("games", room.games, "gameIds", (g) => g.title);
+    checkboxes("slots", room.slots, "slotIds", (s) => when(s.start));
+  }
+  const list = (ids) => ids.map((id) => names.get(id)).join(", ");
+  $("results").replaceChildren(...results.map((r, index) => {
+    const card = element("p", "");
+    const game = room.games.find((g) => g.id === r.gameId);
+    const slot = room.slots.find((s) => s.id === r.slotId);
+    if (!index) card.append(element("div", "Best pick:"));
+    card.append(element("strong", game.title + ", " + when(slot.start)), element("div", "Playing: " + list(r.playingIds)));
+    const out = r.sittingOutIDs ?? r.sittingOutIds ?? [];
+    if (out.length) card.append(element("div", "Sitting out: " + list(out)));
+    return card;
+  }));
+  if (!results.length) $("results").append(element("p", "No match yet. Add a game and a time, then tick them.", "soft"));
+}
+
+function onSubmit(id, handler) {
+  $(id).onsubmit = (event) => {
+    event.preventDefault();
+    const form = event.target;
+    run(async () => {
+      await handler(Object.fromEntries(new FormData(form)));
+      form.reset();
+    });
+  };
+}
+
+onSubmit("create", async (data) => {
+  const room = await api("", "POST", data);
+  location.search = "?room=" + room.id;
+});
+onSubmit("join", async (data) => {
+  const player = await api(`/${roomId}/players`, "POST", data);
+  me = { token: player.token, gameIds: [], slotIds: [] };
+  remember();
+  await refresh();
+});
+onSubmit("addGame", async (data) => { await api(`/${roomId}/games`, "POST", data); await refresh(); });
+onSubmit("addSlot", async (data) => {
+  await api(`/${roomId}/slots`, "POST", { start: new Date(data.start).toISOString() });
+  await refresh();
+});
+
+$("copy").onclick = () => run(async () => {
+  await navigator.clipboard.writeText(location.href);
+  $("message").textContent = "Invite link copied.";
+});
+
+if (roomId) {
+  $("create").hidden = true;
+  $("room").hidden = false;
+  run(refresh);
+  setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
+}
+</script>
+</body>
+</html>
