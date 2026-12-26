@@ -7,169 +7,124 @@
 <style>
   body { max-width:36rem; margin:0 auto; padding:1rem; font-family:system-ui, sans-serif; }
   input, button { font:inherit; margin:.2rem 0; }
-  label { display:block; }
-  [hidden] { display:none; }
+  #library { max-height:18rem; overflow:auto; border:1px solid #888; padding:.5rem; }
+  #library label { display:block; }
+  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <h1>Split the Night</h1>
 <p id="message" role="alert"></p>
-
-<form id="create">
-  <input name="name" placeholder="Room name" required>
-  <button>Create room</button>
-</form>
+<a id="login" href="/login" hidden>Sign in through Steam</a>
+<button id="create" hidden>Make a room</button>
 
 <main id="room" hidden>
-  <h2 id="title"></h2>
-  <button id="copy" type="button">Copy invite link</button>
-  <p id="members" class="soft"></p>
-
-  <form id="join">
-    <input name="name" placeholder="Your name" required>
-    <button>Join room</button>
-  </form>
-
-  <div id="member" hidden>
-    <h2>Games you own</h2>
-    <div id="games"></div>
-    <form id="addGame">
-      <input name="title" placeholder="Game title" required>
-      <input name="minPlayers" type="number" min="1" placeholder="Min players" required>
-      <input name="maxPlayers" type="number" min="1" placeholder="Max players" required>
-      <button>Add game</button>
-    </form>
-    <h2>When you're free</h2>
-    <div id="slots"></div>
-    <form id="addSlot">
-      <input name="start" type="datetime-local" required>
-      <button>Add time</button>
-    </form>
-  </div>
-
-  <h2>Best options</h2>
-  <div id="results"></div>
+  <button id="copy">Copy invite link</button>
+  <h2>Pick what you want to play</h2>
+  <input id="search" placeholder="Search your games">
+  <div id="library"></div>
+  <button id="save">Save my picks</button>
+  <h2>Votes</h2>
+  <p id="members"></p>
+  <ol id="tally"></ol>
+  <button id="spin" hidden>Tie! Spin the wheel</button>
+  <div id="wheelBox" hidden style="width:240px;text-align:center">▼<canvas id="wheel" width="240" height="240"></canvas></div>
+  <p id="winner"></p>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const roomId = new URLSearchParams(location.search).get("room");
-const key = "stn:" + roomId;
-let me = null;
-try { me = JSON.parse(localStorage.getItem(key)); } catch {}
-const remember = () => localStorage.setItem(key, JSON.stringify(me));
+if (roomId) localStorage.setItem("lastRoom", roomId);
+let seenSpin = null;
 
 async function api(path, method = "GET", body) {
-  const res = await fetch("/api/rooms" + path, {
-    method,
-    headers: { "Content-Type": "application/json", "X-Token": me?.token ?? "" },
-    body: body && JSON.stringify(body),
-  });
+  const res = await fetch("/api" + path, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? "Request failed (" + res.status + ")");
+  if (!res.ok) throw Object.assign(new Error(data.error ?? "Something went wrong (" + res.status + ")"), { status: res.status });
   return data;
 }
-
 const run = async (task) => {
   try { $("message").textContent = ""; await task(); }
   catch (error) { $("message").textContent = error.message; }
 };
+const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
 
-const when = (iso) => new Date(iso).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-
-function element(tag, text, className = "") {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  node.className = className;
-  return node;
+function drawWheel({ options, winner, at }) {
+  const canvas = $("wheel"), ctx = canvas.getContext("2d"), step = (2 * Math.PI) / options.length;
+  ctx.clearRect(0, 0, 240, 240);
+  options.forEach((name, i) => {
+    ctx.beginPath(); ctx.moveTo(120, 120); ctx.arc(120, 120, 118, i * step, (i + 1) * step);
+    ctx.fillStyle = `hsl(${(i * 360) / options.length} 70% 75%)`; ctx.fill();
+    ctx.save(); ctx.translate(120, 120); ctx.rotate((i + 0.5) * step);
+    ctx.fillStyle = "black"; ctx.fillText(name.slice(0, 16), 40, 3); ctx.restore();
+  });
+  const turn = 1800 + 270 - ((winner + 0.5) * 360) / options.length;
+  canvas.animate([{ transform: "rotate(0deg)" }, { transform: `rotate(${turn}deg)` }], { duration: 3000, easing: "ease-out", fill: "forwards" })
+    .onfinish = () => { $("winner").textContent = "Playing: " + options[winner]; };
+  seenSpin = at;
 }
 
-function checkboxes(target, items, field, label) {
-  $(target).replaceChildren(...items.map((item) => {
+async function refresh() {
+  const { members, tally, spin } = await api("/rooms/" + roomId);
+  $("members").textContent = members.length ? "Picked so far: " + members.join(", ") : "Nobody has picked yet.";
+  $("tally").replaceChildren(...tally.map((g) => element("li", `${g.name} (${g.count})`)));
+  const tie = tally.length > 1 && tally[0].count === tally[1].count;
+  $("spin").hidden = !tie || !!spin;
+  $("wheelBox").hidden = !spin;
+  if (!spin) {
+    seenSpin = null;
+    $("winner").textContent = tally.length && !tie ? "Leading: " + tally[0].name : "";
+  } else if (spin.at !== seenSpin) {
+    $("winner").textContent = "";
+    drawWheel(spin);
+  }
+}
+
+async function start() {
+  let me;
+  try { me = await api("/me"); }
+  catch (error) {
+    if (error.status !== 401) throw error;
+    $("login").hidden = false;
+    return;
+  }
+  const last = localStorage.getItem("lastRoom");
+  if (!roomId && last && !sessionStorage.getItem("returned")) {
+    sessionStorage.setItem("returned", "1");
+    location.replace("/?room=" + last);
+    return;
+  }
+  if (!roomId) { $("create").hidden = false; return; }
+  $("room").hidden = false;
+  const games = me.games.sort((a, b) => a.name.localeCompare(b.name));
+  if (!games.length) $("message").textContent = "No games found. Set your Steam game details to public.";
+  const key = "picks:" + roomId;
+  const picks = new Set(JSON.parse(localStorage.getItem(key) ?? "[]"));
+  $("library").replaceChildren(...games.map((game) => {
     const row = element("label", "");
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.checked = me[field].includes(item.id);
-    box.onchange = () => run(async () => {
-      me[field] = box.checked ? [...me[field], item.id] : me[field].filter((id) => id !== item.id);
-      remember();
-      await api(`/${roomId}/choices`, "PUT", { gameIds: me.gameIds, slotIds: me.slotIds });
-      await refresh();
-    });
-    row.append(box, " " + label(item));
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: picks.has(game.appid) });
+    box.onchange = () => box.checked ? picks.add(game.appid) : picks.delete(game.appid);
+    row.append(box, " " + game.name);
     return row;
   }));
-  if (!items.length) $(target).append(element("p", "Nothing here yet. Add one below.", "soft"));
-}
-
-let shown = "";
-async function refresh() {
-  const [room, results] = await Promise.all([api("/" + roomId), api(`/${roomId}/results`)]);
-  const next = JSON.stringify([room, results, me]);
-  if (next === shown) return;
-  shown = next;
-  $("title").textContent = room.name;
-  const names = new Map(room.players.map((p) => [p.id, p.name]));
-  $("members").textContent = names.size ? "In the room: " + [...names.values()].join(", ") : "Nobody has joined yet.";
-  $("join").hidden = !!me;
-  $("member").hidden = !me;
-  if (me) {
-    checkboxes("games", room.games, "gameIds", (g) => g.title);
-    checkboxes("slots", room.slots, "slotIds", (s) => when(s.start));
-  }
-  const list = (ids) => ids.map((id) => names.get(id)).join(", ");
-  $("results").replaceChildren(...results.filter((r) => typeof fits !== "function" || fits(r)).map((r, index) => {
-    const card = element("p", "");
-    const game = room.games.find((g) => g.id === r.gameId);
-    const slot = room.slots.find((s) => s.id === r.slotId);
-    if (!index) card.append(element("div", "Best pick:"));
-    card.append(element("strong", game.title + ", " + when(slot.start)), element("div", "Playing: " + list(r.playingIds)));
-    const out = r.sittingOutIDs ?? r.sittingOutIds ?? [];
-    if (out.length) card.append(element("div", "Sitting out: " + list(out)));
-    return card;
-  }));
-  if (!results.length) $("results").append(element("p", "No match yet. Add a game and a time, then tick them.", "soft"));
-}
-
-function onSubmit(id, handler) {
-  $(id).onsubmit = (event) => {
-    event.preventDefault();
-    const form = event.target;
-    run(async () => {
-      await handler(Object.fromEntries(new FormData(form)));
-      form.reset();
-    });
+  $("save").onclick = () => run(async () => {
+    await api(`/rooms/${roomId}/picks`, "PUT", { appIds: [...picks] });
+    localStorage.setItem(key, JSON.stringify([...picks]));
+    await refresh();
+    $("message").textContent = "Picks saved.";
+  });
+  $("search").oninput = () => {
+    for (const row of $("library").children) row.hidden = !row.textContent.toLowerCase().includes($("search").value.toLowerCase());
   };
+  await refresh();
+  setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 3000);
 }
 
-onSubmit("create", async (data) => {
-  const room = await api("", "POST", data);
-  location.search = "?room=" + room.id;
-});
-onSubmit("join", async (data) => {
-  const player = await api(`/${roomId}/players`, "POST", data);
-  me = { token: player.token, gameIds: [], slotIds: [] };
-  remember();
-  await refresh();
-});
-onSubmit("addGame", async (data) => { await api(`/${roomId}/games`, "POST", data); await refresh(); });
-onSubmit("addSlot", async (data) => {
-  await api(`/${roomId}/slots`, "POST", { start: new Date(data.start).toISOString() });
-  await refresh();
-});
-
-$("copy").onclick = () => run(async () => {
-  await navigator.clipboard.writeText(location.href);
-  $("message").textContent = "Invite link copied.";
-});
-
-if (roomId) {
-  $("create").hidden = true;
-  $("room").hidden = false;
-  run(refresh);
-  setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
-}
+$("create").onclick = () => run(async () => { location.href = "/?room=" + (await api("/rooms", "POST")).id; });
+$("spin").onclick = () => run(async () => { await api(`/rooms/${roomId}/spin`, "POST"); await refresh(); });
+$("copy").onclick = () => run(async () => { await navigator.clipboard.writeText(location.href); $("message").textContent = "Link copied."; });
+run(start);
 </script>
-<script src="extras.js"></script>
 </body>
 </html>
