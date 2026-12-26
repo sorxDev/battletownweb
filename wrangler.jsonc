@@ -1,0 +1,12 @@
+{
+    "name": "gamenightsplit",
+    "main": "src/index.js",
+    "compatibility_date": "2026-12-01",
+    "d1_databases": [
+    {
+      "binding": "split_the_night",
+      "database_name": "split-the-night",
+      "database_id": "574af55b-ad9c-4bac-af16-9af5b3a41e66"
+    }
+  ]
+}
