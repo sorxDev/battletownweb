@@ -118,7 +118,7 @@ async function refresh() {
     checkboxes("slots", room.slots, "slotIds", (s) => when(s.start));
   }
   const list = (ids) => ids.map((id) => names.get(id)).join(", ");
-  $("results").replaceChildren(...results.map((r, index) => {
+  $("results").replaceChildren(...results.filter((r) => typeof fits !== "function" || fits(r)).map((r, index) => {
     const card = element("p", "");
     const game = room.games.find((g) => g.id === r.gameId);
     const slot = room.slots.find((s) => s.id === r.slotId);
@@ -170,5 +170,6 @@ if (roomId) {
   setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
 }
 </script>
+<script src="extras.js"></script>
 </body>
 </html>

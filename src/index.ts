@@ -1,4 +1,5 @@
 import { findMatches } from "./match.js";
+import { extras, remind } from "./extra.js";
 
 export default {
     async fetch(request: Request, env: Env): Promise<Response> {
