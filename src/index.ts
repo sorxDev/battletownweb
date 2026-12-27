@@ -24,7 +24,7 @@ async function signIn(env: E, url: URL): Promise<Response> {
   if (!id || params.get("openid.return_to") !== url.origin + "/auth" || !signed.includes("claimed_id") || !signed.includes("return_to")) {
     return new Response("Sign-in failed", { status: 400 });
   }
-  // ask Steam to confirm that it really sent this
+  
   params.set("openid.mode", "check_authentication");
   const check = await fetch(STEAM, { method: "POST", body: params });
   if (!(await check.text()).includes("is_valid:true")) return new Response("Sign-in failed", { status: 400 });
@@ -72,7 +72,7 @@ export default {
       return Response.json({ id });
     }
 
-    const route = url.pathname.match(/^\/api\/rooms\/([^/]+?)(\/picks|\/spin)?$/);
+    const route = url.pathname.match(/^\/api\/rooms\/([^/]+?)(\/picks|\/spin|\/ready)?$/);
     if (!route) return fail("Not found", 404);
     const roomId = route[1]!;
     const room = await db.prepare("SELECT spin FROM st_rooms WHERE id = ?").bind(roomId).first<{ spin: string | null }>();
@@ -81,25 +81,40 @@ export default {
     if (route[2] === "/picks" && request.method === "PUT") {
       const body = (await request.json().catch(() => null)) as { appIds?: unknown } | null;
       const wanted = new Set(Array.isArray(body?.appIds) ? body.appIds : []);
-      const games = (await library(env, user.steam_id)).filter((g) => wanted.has(g.appid));
+      // you can pick from your own library, or anything a friend in the room picked
+      const known = new Map((await library(env, user.steam_id)).map((g) => [g.appid, g]));
+      const others = await db.prepare("SELECT games FROM st_picks WHERE room_id = ?").bind(roomId).all<{ games: string }>();
+      for (const row of others.results) for (const g of JSON.parse(row.games) as Game[]) known.set(g.appid, g);
+      const games = [...known.values()].filter((g) => wanted.has(g.appid));
       await db.batch([
         db.prepare("INSERT OR REPLACE INTO st_picks VALUES (?, ?, ?, ?)").bind(roomId, user.steam_id, user.name, JSON.stringify(games)),
+        db.prepare("DELETE FROM st_ready WHERE room_id = ? AND steam_id = ?").bind(roomId, user.steam_id),
         db.prepare("UPDATE st_rooms SET spin = NULL WHERE id = ?").bind(roomId),
       ]);
       return Response.json({ ok: true });
     }
+    if (route[2] === "/ready" && request.method === "POST") {
+      const picked = await db.prepare("SELECT 1 FROM st_picks WHERE room_id = ? AND steam_id = ?").bind(roomId, user.steam_id).first();
+      if (!picked) return fail("Save your picks first", 400);
+      await db.prepare("INSERT OR IGNORE INTO st_ready VALUES (?, ?)").bind(roomId, user.steam_id).run();
+      return Response.json({ ok: true });
+    }
 
-    const { results } = await db.prepare("SELECT name, games FROM st_picks WHERE room_id = ?").bind(roomId).all<{ name: string; games: string }>();
-    const votes = new Map<number, { name: string; count: number }>();
+    const { results } = await db.prepare(
+      "SELECT p.name, p.games, r.steam_id IS NOT NULL AS ready, p.steam_id = ? AS mine FROM st_picks p LEFT JOIN st_ready r ON r.room_id = p.room_id AND r.steam_id = p.steam_id WHERE p.room_id = ?",
+    ).bind(user.steam_id, roomId).all<{ name: string; games: string; ready: number; mine: number }>();
+    const votes = new Map<number, { appid: number; name: string; count: number }>();
     for (const row of results) {
       for (const game of JSON.parse(row.games) as Game[]) {
-        votes.set(game.appid, { name: game.name, count: (votes.get(game.appid)?.count ?? 0) + 1 });
+        votes.set(game.appid, { appid: game.appid, name: game.name, count: (votes.get(game.appid)?.count ?? 0) + 1 });
       }
     }
     const tally = [...votes.values()].sort((a, b) => b.count - a.count);
+    const allReady = results.length > 0 && results.every((r) => r.ready);
 
     if (route[2] === "/spin" && request.method === "POST") {
-      const options = tally.filter((g) => g.count === tally[0]?.count).map((g) => g.name);
+      if (!allReady) return fail("Not everyone is ready", 400);
+      const options = tally.filter((g) => g.count === tally[0]?.count);
       if (options.length < 2) return fail("There is no tie", 400);
       const winner = crypto.getRandomValues(new Uint32Array(1))[0]! % options.length;
       await db.prepare("UPDATE st_rooms SET spin = ? WHERE id = ?")
@@ -107,6 +122,11 @@ export default {
       return Response.json({ ok: true });
     }
 
-    return Response.json({ members: results.map((r) => r.name), tally, spin: room.spin ? JSON.parse(room.spin) : null });
+    return Response.json({
+      members: results.map((r) => ({ name: r.name, ready: !!r.ready })),
+      iAmReady: results.some((r) => r.mine && r.ready),
+      allReady,
+      tally, spin: room.spin ? JSON.parse(room.spin) : null,
+    });
   },
 };

@@ -1,3 +1,4 @@
 CREATE TABLE IF NOT EXISTS st_sessions (token TEXT PRIMARY KEY, steam_id TEXT NOT NULL, name TEXT NOT NULL, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS st_rooms (id TEXT PRIMARY KEY, spin TEXT);
-CREATE TABLE IF NOT EXISTS st_picks (room_id TEXT NOT NULL, steam_id TEXT NOT NULL, name TEXT NOT NULL, games TEXT NOT NULL, PRIMARY KEY (room_id, steam_id));
+CREATE TABLE IF NOT EXISTS st_ready (room_id TEXT NOT NULL, steam_id TEXT NOT NULL, PRIMARY KEY (room_id, steam_id));
+CREATE TABLE IF NOT EXISTS st_picks (room_id TEXT NOT NULL, steam_id TEXT NOT NULL, name TEXT NOT NULL, name TEXT NOT NULL, games TEXT NOT NULL, PRIMARY KEY (room_id, steam_id));

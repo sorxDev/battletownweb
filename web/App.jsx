@@ -16,7 +16,7 @@ async function api(path, method = "GET", body) {
 }
 
 export default function App() {
-  const [me, setMe] = useState(); // undefined = loading, null = signed out
+  const [me, setMe] = useState(); 
   const [message, setMessage] = useState("");
 
   const run = async (task) => {
@@ -28,7 +28,6 @@ export default function App() {
     api("/me")
       .then((user) => {
         const last = localStorage.getItem("lastRoom");
-        // after signing in, go back to the room you were invited to
         if (!roomId && last && !sessionStorage.getItem("returned")) {
           sessionStorage.setItem("returned", "1");
           location.replace("/?room=" + last);
@@ -66,7 +65,7 @@ function Room({ games, run, setMessage }) {
   const key = "picks:" + roomId;
   const [picks, setPicks] = useState(() => new Set(JSON.parse(localStorage.getItem(key) ?? "[]")));
   const [search, setSearch] = useState("");
-  const [room, setRoom] = useState({ members: [], tally: [], spin: null });
+  const [room, setRoom] = useState({ members: [], tally: [], spin: null, iAmReady: false, allReady: false });
 
   const refresh = useCallback(async () => setRoom(await api("/rooms/" + roomId)), []);
 
@@ -82,20 +81,28 @@ function Room({ games, run, setMessage }) {
     setPicks(next);
   };
 
-  const save = () => run(async () => {
-    await api(`/rooms/${roomId}/picks`, "PUT", { appIds: [...picks] });
-    localStorage.setItem(key, JSON.stringify([...picks]));
+  const save = (next = picks) => run(async () => {
+    await api(`/rooms/${roomId}/picks`, "PUT", { appIds: [...next] });
+    localStorage.setItem(key, JSON.stringify([...next]));
     await refresh();
     setMessage("Picks saved.");
   });
 
-  const { members, tally, spin } = room;
+  const join = (id) => {
+    const next = new Set(picks);
+    if (!next.delete(id)) next.add(id);
+    setPicks(next);
+    save(next);
+  };
+
+  const { members, tally, spin, iAmReady, allReady } = room;
   const tie = tally.length > 1 && tally[0].count === tally[1].count;
   const shown = games
     .filter((game) => game.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const appIds = new Map(games.map((game) => [game.name, game.appid]));
+  const owned = new Set(games.map((game) => game.appid));
+  const ready = () => run(async () => { await api(`/rooms/${roomId}/ready`, "POST"); await refresh(); });
   const spinIt = () => run(async () => { await api(`/rooms/${roomId}/spin`, "POST"); await refresh(); });
   const invite = () => run(async () => { await navigator.clipboard.writeText(location.href); setMessage("Link copied."); });
 
@@ -117,28 +124,45 @@ function Room({ games, run, setMessage }) {
         </div>
         <div className="savebar">
           <span>{picks.size} picked</span>
-          <button className="primary" onClick={save}>{TEXT.save}</button>
+          <button className="primary" onClick={() => save()}>{TEXT.save}</button>
         </div>
       </section>
 
       <aside>
         <button onClick={invite}>{TEXT.invite}</button>
         <h2>{TEXT.votes}</h2>
-        <p>{members.length ? "Picked so far: " + members.join(", ") : "Nobody has picked yet."}</p>
+        {!members.length && <p>Nobody has picked yet.</p>}
+        <ul className="members">
+          {members.map((member, index) => <li key={index}>{member.ready ? "✅" : "⏳"} {member.name}</li>)}
+        </ul>
         {tally.map((game) => (
-          <div key={game.name} className="vote">
-            {appIds.has(game.name) && <img src={cover(appIds.get(game.name))} alt="" />}
-            <span>{game.name}</span>
+          <div key={game.appid} className="vote">
+            <img src={cover(game.appid)} alt="" />
+            <span>{game.name}{!owned.has(game.appid) && <small> (need to buy)</small>}</span>
             <strong>{game.count}</strong>
             <meter max={members.length} value={game.count} />
+            <button aria-pressed={picks.has(game.appid)} onClick={() => join(game.appid)}>
+              {picks.has(game.appid) ? " You're in" : "I'd play this too"}
+            </button>
           </div>
         ))}
-        {tie && !spin && <button className="primary" onClick={spinIt}>{TEXT.spin}</button>}
-        {!tie && !spin && tally.length > 0 && <p className="leader">Leading: {tally[0].name}</p>}
+        {members.length > 0 && !iAmReady && <button className="primary" onClick={ready}>{TEXT.ready}</button>}
+        {!allReady && iAmReady && <p>Waiting for the others...</p>}
+        {allReady && tie && !spin && <button className="primary" onClick={spinIt}>{TEXT.spin}</button>}
+        {allReady && !tie && !spin && tally.length > 0 && (
+          <>
+            <p className="leader">Winner: {tally[0].name}</p>
+            <PlayButton appid={tally[0].appid} />
+          </>
+        )}
         {spin && <Wheel key={spin.at} {...spin} />}
       </aside>
     </main>
   );
+}
+
+function PlayButton({ appid }) {
+  return <a className="button primary" href={`steam://run/${appid}`}>{TEXT.play}</a>;
 }
 
 function Wheel({ options, winner }) {
@@ -148,7 +172,6 @@ function Wheel({ options, winner }) {
   const colors = options.map((_, i) => `hsl(${i * slice} 70% 70%) ${i * slice}deg ${(i + 1) * slice}deg`);
 
   useEffect(() => {
-    // five full turns, then stop with the winner under the arrow
     const start = setTimeout(() => setTurn(1800 - (winner + 0.5) * slice), 50);
     const end = setTimeout(() => setDone(true), 3100);
     return () => { clearTimeout(start); clearTimeout(end); };
@@ -158,7 +181,8 @@ function Wheel({ options, winner }) {
     <div className="wheel">
       ▼
       <div className="disc" style={{ background: `conic-gradient(${colors.join(", ")})`, transform: `rotate(${turn}deg)` }} />
-      <p>{done ? "Playing: " + options[winner] : "Spinning..."}</p>
+      <p>{done ? "Playing: " + options[winner].name : "Spinning..."}</p>
+      {done && <PlayButton appid={options[winner].appid} />}
     </div>
   );
 }

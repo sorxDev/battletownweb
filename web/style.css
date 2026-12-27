@@ -194,3 +194,15 @@ aside {
 }
 
 @media (max-width: 50rem) { main { grid-template-columns: minmax(0, 1fr); } }
+.members {
+  list-style: none;
+  padding: 0;
+}
+
+.vote button {
+  grid-column: 1 / -1;
+}
+
+.vote button[aria-pressed="true"] {
+  border-color: var(--accent);
+}

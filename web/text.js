@@ -10,4 +10,6 @@ export const TEXT = {
   save: "Save my picks",
   votes: "Votes",
   spin: "Tie! Spin the wheel",
+  ready: "I'm ready",
+  play: "Play now",
 };
